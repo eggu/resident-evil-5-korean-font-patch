@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Resident Evil 5 Korean patch for the current Steam build.
 
-Replaces only the Korean font and the English-slot message entries inside the game's own
+Replaces only the Korean font and the selected-language message entries inside the game's own
 archives. Every other resource (sound, stage, menu data, other fonts) stays as shipped, so the
 patch never brings back data from the older game version the original Korean patch was made for.
 
@@ -22,7 +22,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PATCH = HERE / 'data' / 'ko_patch.arc'
 FONTS = {'malgun': '맑은고딕체', 'nanum': '나눔명조체', 'kyeon': '견명조체'}
-TARGETS = ['CoreResource.arc', 'MsgResource_e.arc', 'Msg2Resource_e.arc']
+LANGUAGES = {'japanese': 'j', 'english': 'e'}
+TARGETS = ['CoreResource.arc', 'MsgResource_j.arc', 'Msg2Resource_j.arc']
+RESTORE_TARGETS = TARGETS + ['MsgResource_e.arc', 'Msg2Resource_e.arc']
 ARCHIVE_DIR = Path('nativePC_MT', 'Image', 'Archive')
 BACKUP_SUFFIX = '.orig'
 # Present in the current Steam build only; the old full CoreResource.arc replacement drops it.
@@ -118,7 +120,7 @@ def replace_file(path: Path, data: bytes) -> None:
     os.replace(temp, path)
 
 
-def apply(folder: Path, font: str = 'malgun') -> None:
+def apply(folder: Path, font: str = 'malgun', language: str = 'japanese') -> None:
     _, patch_entries = read_arc(PATCH.read_bytes(), PATCH.name)
     if font not in FONTS:
         raise PatchError(f'Unknown font: {font}')
@@ -127,13 +129,19 @@ def apply(folder: Path, font: str = 'malgun') -> None:
         if len(font_entries) != 1 or font_entries[0][0].rstrip(b'\0') != b'etc\\message\\font00_j':
             raise PatchError(f'{font}: invalid font archive')
         patch_entries = [e for e in patch_entries if key(e) != key(font_entries[0])] + font_entries
+    suffix = LANGUAGES[language].encode()
+    for e in patch_entries:
+        name = e[0].rstrip(b'\0')
+        if name.endswith(b'_e'):
+            e[0] = (name[:-1] + suffix).ljust(64, b'\0')
+    targets = ['CoreResource.arc', f'MsgResource_{suffix.decode()}.arc', f'Msg2Resource_{suffix.decode()}.arc']
     patch = {key(e): e for e in patch_entries}
     _, core = read_arc((folder / 'CoreResource.arc').read_bytes(), 'CoreResource.arc')
     if not any(e[0].rstrip(b'\0') == CURRENT_BUILD_MARKER for e in core):
         raise PatchError('CoreResource.arc is the old full replacement from the previous Korean patch.\n'
                          'Restore the game files first (Steam: Properties > Installed Files > Verify integrity), then run this again.')
     planned = []
-    for name in TARGETS:
+    for name in targets:
         path = folder / name
         original = path.read_bytes()
         new, swapped, already = patched_copy(original, name, patch)
@@ -154,7 +162,7 @@ def apply(folder: Path, font: str = 'malgun') -> None:
 
 def restore(folder: Path) -> None:
     restored = 0
-    for name in TARGETS:
+    for name in RESTORE_TARGETS:
         backup = folder / (name + BACKUP_SUFFIX)
         if backup.exists():
             replace_file(folder / name, backup.read_bytes())
@@ -170,12 +178,21 @@ def main(argv: list[str]) -> None:
     parser.add_argument('game_folder', nargs='?')
     parser.add_argument('--restore', action='store_true')
     parser.add_argument('--font', choices=FONTS)
+    parser.add_argument('--language', choices=LANGUAGES)
     args = parser.parse_args(argv)
     folder = find_archive_dir(args.game_folder)
     print(f'Game archives: {folder}')
     if args.restore:
         restore(folder)
     else:
+        language = args.language or 'japanese'
+        if args.language is None and sys.stdin.isatty() and os.environ.get('RE5_PATCH_NO_PAUSE') != '1':
+            print('1. 일본어 / Japanese (기본값 / default)  2. 영어 / English')
+            choice = input('Overwrite language [1/2, Enter=1]: ').strip() or '1'
+            if choice not in ('1', '2'):
+                raise PatchError('Choose 1 or 2.')
+            language = list(LANGUAGES)[int(choice) - 1]
+        print(f'Overwrite language: {language}')
         font = args.font or 'malgun'
         if args.font is None and sys.stdin.isatty() and os.environ.get('RE5_PATCH_NO_PAUSE') != '1':
             print('1. 맑은고딕체 (기본값)  2. 나눔명조체  3. 견명조체')
@@ -184,7 +201,7 @@ def main(argv: list[str]) -> None:
                 raise PatchError('Choose 1, 2 or 3.')
             font = list(FONTS)[int(choice) - 1]
         print(f'Font: {FONTS[font]} ({font})')
-        apply(folder, font)
+        apply(folder, font, language)
     print('Done.')
 
 

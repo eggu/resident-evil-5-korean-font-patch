@@ -21,10 +21,14 @@ Download the ZIP under **Assets** on the [latest release](https://github.com/egg
    - **Windows**: double-click `Install-RE5-Korean-Patch-Windows.bat`
    - **macOS**: double-click `Install-RE5-Korean-Patch-macOS.command`
    - **Linux / Steam Deck**: run `sh Install-RE5-Korean-Patch.sh` in a terminal
-4. Choose a font: `1` Malgun Gothic, `2` Nanum Myeongjo, or `3` Kyeon Myeongjo. Press Enter for Malgun Gothic.
-5. When it prints `Done.`, start the game; the text is in Korean.
+4. Choose the language to overwrite: `1` Japanese (default), `2` English. Then choose a font: `1` Malgun Gothic, `2` Nanum Myeongjo, or `3` Kyeon Myeongjo. Press Enter for Malgun Gothic.
+5. When it prints `Done.`, select the same language in Steam → game Properties → General → Language, then start the game.
 
 If the patch folder is outside the game folder, drag the game folder into the window when asked and press Enter.
+
+Installing over Japanese lets you switch in Steam: **Japanese → Korean**, **English → original English**. Steam still calls the language Japanese. Restore an existing English-slot Korean patch first to recover original English. Installing into another slot does not remove the previous slot’s patch.
+
+Use `--language japanese` (default) or `--language english` in a terminal; Windows PowerShell uses `-Language japanese` or `-Language english`. Select the same language when changing fonts.
 
 ## Change font
 

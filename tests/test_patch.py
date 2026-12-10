@@ -28,6 +28,8 @@ class PatcherTests(unittest.TestCase):
         self.folder = self.game / patch.ARCHIVE_DIR
         self.folder.mkdir(parents=True)
         payload = patch.read_arc(patch.PATCH.read_bytes(), 'payload')[1]
+        for e in payload:
+            e[0] = (e[0].rstrip(b'\0')[:-1] + b'j').ljust(64, b'\0') if e[0].rstrip(b'\0').endswith(b'_e') else e[0]
         self.originals = {}
         for name in patch.TARGETS:
             selected = [e for e in payload if (b'font00_j' in e[0]) == (name == 'CoreResource.arc')]
@@ -54,6 +56,8 @@ class PatcherTests(unittest.TestCase):
             if font != 'nanum':
                 alternate = patch.read_arc((ROOT / 'data/fonts' / (font + '.arc')).read_bytes(), font)[1]
                 donor = [e for e in donor if e[0] != alternate[0][0]] + alternate
+            for e in donor:
+                e[0] = (e[0].rstrip(b'\0')[:-1] + b'j').ljust(64, b'\0') if e[0].rstrip(b'\0').endswith(b'_e') else e[0]
             expected = {patch.key(e): e for e in donor}
             for name, original in self.originals.items():
                 data = (self.folder / name).read_bytes()
@@ -77,8 +81,27 @@ class PatcherTests(unittest.TestCase):
             self.assertEqual((self.folder / name).read_bytes(), original)
             self.assertFalse((self.folder / (name + '.orig')).exists())
 
+    def test_english_selection_preserves_japanese(self):
+        for name in ('MsgResource_e.arc', 'Msg2Resource_e.arc'):
+            payload = patch.read_arc(patch.PATCH.read_bytes(), 'payload')[1]
+            entries = [entry(e[0], kind=e[1]) for e in payload if b'font00' not in e[0]]
+            (self.folder / name).write_bytes(patch.build_arc(entries, 0x8000))
+        flag = '-Language' if '-File' in COMMAND else '--language'
+        result = self.run_patch(flag, 'english')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        expected = {patch.key(e): e for e in patch.read_arc(patch.PATCH.read_bytes(), 'payload')[1]}
+        for name in ('MsgResource_e.arc', 'Msg2Resource_e.arc'):
+            actual = {patch.key(e): e for e in patch.read_arc((self.folder / name).read_bytes(), name)[1]}
+            for key, e in actual.items():
+                self.assertEqual(e, expected[key])
+        for name in ('MsgResource_j.arc', 'Msg2Resource_j.arc'):
+            self.assertEqual((self.folder / name).read_bytes(), self.originals[name])
+        before = {p.name: p.read_bytes() for p in self.folder.iterdir()}
+        self.assertNotEqual(self.run_patch(flag, 'invalid').returncode, 0)
+        self.assertEqual(before, {p.name: p.read_bytes() for p in self.folder.iterdir()})
+
     def test_bad_archive_writes_nothing(self):
-        (self.folder / 'MsgResource_e.arc').write_bytes(b'not an archive')
+        (self.folder / 'MsgResource_j.arc').write_bytes(b'not an archive')
         self.assertNotEqual(self.run_patch().returncode, 0)
         self.assertEqual((self.folder / 'CoreResource.arc').read_bytes(), self.originals['CoreResource.arc'])
         self.assertFalse(list(self.folder.glob('*.orig')))

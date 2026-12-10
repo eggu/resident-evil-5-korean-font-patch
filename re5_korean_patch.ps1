@@ -1,14 +1,15 @@
 ﻿# Resident Evil 5 Korean patch for the current Steam build (Windows PowerShell 5.1+ / PowerShell 7).
-# Same behaviour as re5_korean_patch.py: replaces only the Korean font and English-slot message
+# Same behaviour as re5_korean_patch.py: replaces only the Korean font and selected-language message
 # entries inside the game's own archives and keeps every other resource as shipped.
 #   powershell -ExecutionPolicy Bypass -File re5_korean_patch.ps1 [GAME_FOLDER]
 #   powershell -ExecutionPolicy Bypass -File re5_korean_patch.ps1 -Restore [GAME_FOLDER]
-param([switch]$Restore, [string]$GameFolder, [ValidateSet('malgun', 'nanum', 'kyeon')][string]$Font)
+param([switch]$Restore, [string]$GameFolder, [ValidateSet('malgun', 'nanum', 'kyeon')][string]$Font, [ValidateSet('japanese', 'english')][string]$Language)
 
 $ErrorActionPreference = 'Stop'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $PatchPath = Join-Path (Join-Path $Here 'data') 'ko_patch.arc'
-$Targets = @('CoreResource.arc', 'MsgResource_e.arc', 'Msg2Resource_e.arc')
+$Targets = @('CoreResource.arc', 'MsgResource_j.arc', 'Msg2Resource_j.arc')
+$RestoreTargets = $Targets + @('MsgResource_e.arc', 'Msg2Resource_e.arc')
 $ArchiveDir = [IO.Path]::Combine('nativePC_MT', 'Image', 'Archive')
 $BackupSuffix = '.orig'
 # Present in the current Steam build only; the old full CoreResource.arc replacement drops it.
@@ -146,13 +147,25 @@ function Invoke-Apply([string]$Folder) {
         if ($fonts.Count -ne 1 -or $fonts[0].Text -ne 'etc\message\font00_j') { throw 'Invalid font archive' }
         $patch[(Get-Key $fonts[0])] = $fonts[0]
     }
+    $suffix = if ($Language -eq 'english') { 'e' } else { 'j' }
+    $mapped = @{}
+    foreach ($e in $patch.Values) {
+        if ($e.Text.EndsWith('_e')) {
+            $e.Text = $e.Text.Substring(0, $e.Text.Length - 1) + $suffix
+            $e.Name = New-Object byte[] 64
+            [Text.Encoding]::ASCII.GetBytes($e.Text).CopyTo($e.Name, 0)
+        }
+        $mapped[(Get-Key $e)] = $e
+    }
+    $patch = $mapped
+    $applyTargets = @('CoreResource.arc', "MsgResource_$suffix.arc", "Msg2Resource_$suffix.arc")
     $core = (Read-Arc ([IO.File]::ReadAllBytes((Join-Path $Folder 'CoreResource.arc'))) 'CoreResource.arc').Entries
     if (-not ($core | Where-Object { $_.Text -eq $CurrentBuildMarker })) {
         throw ("CoreResource.arc is the old full replacement from the previous Korean patch.`n" +
             'Restore the game files first (Steam: Properties > Installed Files > Verify integrity), then run this again.')
     }
     $planned = @()
-    foreach ($name in $Targets) {
+    foreach ($name in $applyTargets) {
         $path = Join-Path $Folder $name
         $original = [IO.File]::ReadAllBytes($path)
         $result = Get-PatchedCopy $original $name $patch
@@ -171,7 +184,7 @@ function Invoke-Apply([string]$Folder) {
 
 function Invoke-Restore([string]$Folder) {
     $restored = 0
-    foreach ($name in $Targets) {
+    foreach ($name in $RestoreTargets) {
         $backup = Join-Path $Folder ($name + $BackupSuffix)
         if (Test-Path -LiteralPath $backup) {
             Write-FileAtomic (Join-Path $Folder $name) ([IO.File]::ReadAllBytes($backup))
@@ -188,6 +201,19 @@ try {
     $folder = Find-ArchiveFolder $GameFolder
     Write-Host "Game archives: $folder"
     if ($Restore) { Invoke-Restore $folder } else {
+        if (-not $Language) {
+            $Language = 'japanese'
+            if ($env:RE5_PATCH_NO_PAUSE -ne '1') {
+                Write-Host '1. 일본어 / Japanese (기본값 / default)  2. 영어 / English'
+                switch (Read-Host 'Overwrite language [1/2, Enter=1]') {
+                    '1' { $Language = 'japanese' }
+                    '' { $Language = 'japanese' }
+                    '2' { $Language = 'english' }
+                    default { throw 'Choose 1 or 2.' }
+                }
+            }
+        }
+        Write-Host "Overwrite language: $Language"
         if (-not $Font) {
             $Font = 'malgun'
             if ($env:RE5_PATCH_NO_PAUSE -ne '1') {
